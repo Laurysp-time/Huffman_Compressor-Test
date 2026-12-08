@@ -1,0 +1,515 @@
+import sys
+import os 
+
+#NOTE: d'abord comme ça et ensuite si j'ai de l'énergie, en classe
+#NOTE: str -> fichier -> str -> dict -> tuple (arboré) -> list -> dict -> bytes | bytes-> tuple(arboré -grand,sans nombre) ->
+#NOTE: quand on a \xff on de l'hexadécimal (1byte/octet = 2 hex)  et des lettres peuvent parfois être interprétées
+#NOTE: encoder à part ?, dans une fonction ? mais à chaque fois c'est spécial...
+#FIXME: comment corriger la corruption sur un petit texte ? mettre la longeur du surplus( < 8) dans l'architechture
+
+class CompressionError(Exception) :#me servira à rien
+    """Abstract class for the compression's errors."""
+    message : str =""
+    def __init__(self, message :str):
+        super().__init__(message)
+        self.message = message
+    def __str__(self) -> str:
+        return ("CompressionError/devError :"+self.message)
+class DecompressionError(Exception):
+    """class for decompression errors."""
+    message :str =""
+    def __init__(self, message):
+        super().__init__(message)
+        self.message = message
+    def __str__(self):
+        return ("DecompressionError/devError :"+self.message)
+
+
+
+def main() :
+    length = len(sys.argv)
+    if length < 2 :
+        print("Nombre d'arguments insuffisant.")
+        sys.exit()
+    fichier = sys.argv[1]
+    if not os.path.exists(fichier) :
+        print("le fichier est non existant.")
+        sys.exit()
+    if length == 3 :
+        mode = 2
+    else : mode = 1
+    fname = os.path.basename(fichier)
+    
+    originData : str|bytes = getFile(fichier,mode)
+    
+    if mode == 1 :
+        print("Compression choisie.\nEssai de la procédure de compression du fichier :"+fname)
+        data,fname,smode = gestionCompress(originData,fname)
+    else :
+        print("décompression choisie.\nEssai de la procédure de décompression du fichier :"+fname)
+        data,fname,smode = gestionDecomp(originData,fname)
+    savingIn(data,fname,smode)
+    return
+
+def gestionCompress(text:str,fileName:str) -> tuple[str,bytes,str] :
+    if not fileName.endswith(".txt") :
+        print("Attention : compression d'un fichier non signalé comme texte.")
+    """elif fileName == sys.argv[0] :
+        raise CompressionError("ne pas compresser le compresseur.")"""
+    ctexte = compression(text)
+    return ctexte,(fileName+".hlex"),"bx"
+
+def gestionDecomp(data:bytes,fileName:str) :
+    if not fileName.endswith(".hlex") :
+        print("Attention: decompression d'un fichier non enregistré comme compressé. ")
+    dtexte = decompression_TypeArbre(data)
+    fileName = fileName.removesuffix(".hlex")
+    if "(" in fileName : fileName = fileName.split("(")[0]
+    return dtexte,fileName,"x"
+
+def getFile(fileName:str, nmode:int)->str|bytes :
+    if  nmode == 1 and fileName == (sys.argv[0]) :
+        raise CompressionError("Le compresseur ne se compresse pas.")
+    try :
+        if nmode == 1 :file = open(fileName,"r",encoding="latin-1")
+        else :file = open(fileName,"rb") #il ne prend pas d'argument d'encodage
+        data = file.read()
+        file.close()
+    except IOError as e :
+        print("Une erreur d'ouverture a eu lieu.")
+        print(e)
+        sys.exit()
+    except Exception as e :
+        print("Un problème a eu lieu:"+type(e).__name__)
+        sys.exit()
+    return data
+
+
+def savingIn (data :str|bytes ,fileName : str,smode :str, maxTries : int | None = 5) -> bool  :#tkt, ça marche.
+    """Crée un nouveau fichier qui contient les données envoyées. <br> On rajoute <b>(n)</b> si le nom était déjà utilisé  """
+    opened = False
+    error = ""
+    tries = 1
+    name :str = fileName 
+    fname = ""
+    while not (opened or error) and tries < maxTries :
+        tries += 1
+        try :
+            file = open(name,smode)
+            opened = True
+        except FileExistsError:
+            dname = fileName.split(".") # séparer de l'extension
+            name = ".".join(dname[:-1]) + "("+ str(tries) + ")" +"." + dname[-1]   
+        except Exception as e:
+            error = type(e).__name__
+        else :
+            fname =os.path.basename(name)
+            print("le fichier " + fname + " a été créé.")
+    if error :
+        print("La sauvegarde s'est mal passée. Erreur :"+ error)
+    elif not (opened):
+        print("Le nombre maximal d'essais de ",maxTries," est dépassé. Abandon de la sauvegarde.")
+    if error or not opened :
+        return False
+    try :
+        file.write(data)
+        file.close()
+    except Exception as e :
+        print("La sauvegarde des données s'est mal passée : ",end="")
+        print(type(e).__name__)
+    else :
+        print("la sauvegarde de "+fname+" s'est bien passé.")
+        return True
+    return False
+def counterOcc(text:str) :
+    counter = {}
+    total = 0
+    tl = len(text)
+    for c in text :
+        if not c in counter :
+            counter[c] = text.count(c)#c'est plus efficace pour les répétitions
+            total += counter[c]
+            continue
+        if total == tl :#done all the text letters
+            break
+    return counter
+
+def inter_Count(d : dict[str,int])-> list[tuple[int,str]] :
+    """interprète un dictionnaire en une liste de tuple de ses valeurs"""
+    elist = []
+    for k,i in d.items() :
+        elist.append((i,k))#HACK: on a choisi de faire les données dans un sens : (int,str|tuple), pas le choix T~T
+    return elist
+
+
+
+def int_to_BList(number:int)->list[int]:#TESTÉ
+    """obtenier une liste de 1 et 0 à partir de chiffre."""
+    return [int(i) for i in bin(number)[2:]]#c'est tellement mieux à écrire...
+def intFrom_Blist(Blist:list,n = 8) :
+    """obtenir un nombre d'une liste de binaire sans passer par la retransformation en bytes.
+    ~"""
+    number = 0
+    n = min(n,len(Blist))
+    for i in range(n) :
+        number = number << 1|Blist[i]
+    return number
+
+def pumpTo_n(bList : list[int], n : int |None = 8) :
+    """<h4>Change la taille d'une liste de bits en ajoutant des 0. </h4> <i>sans second arguments, rend une longueur de 8</i>"""
+    l = len(bList)
+    if l <= n : return ([0]*(n-l))+(bList)
+    else : return bList[:n]
+
+def int_to_OctBlist(number:int) :
+    return pumpTo_n(int_to_BList(number))
+
+def homologues(n1,n2,ip : int| None = 10)->bool :
+    """Essaie d'utiliser une incertitude pour déterminer une proximité
+    <br>Ne sert plus. pas utile."""
+    if ip == 100 : return True
+    nMax,nMin = max(n1,n2),min(n1,n2)
+    lim = nMax * (100 - ip)
+    return ((nMin*100) > lim)
+
+def fusion_Poids(t1 : tuple[int,str | tuple],t2 : tuple[int,str|tuple])->tuple[int,tuple] :
+    """Fusionne 2 braches pour former un tronc avec le poids total"""
+    return ((t1[0]+t2[0]), (t1,t2) )
+
+def inserIndex_Poids(t :tuple[int,str|tuple], arbre : list[tuple]) :
+    inf = True
+    al =  len(arbre)
+    i =  0
+    while i < al and inf :
+        if arbre[i][0] < t[0] :
+            i+=1 #on retire les appends
+        else : inf = False
+    return i
+
+
+
+def fromPoundTo_Tree (itemList : list[tuple[int,tuple|str]]) :
+    """<h4>Une version plus fonctionnelle et qui est malheureusement celle du prof.</h4>
+    dépend de <i>inser_Poids</i> et <i>sorted</i>
+    <br>lance 1 fois sorted et replace pour plus d'efficacité"""
+    itemList = sorted(itemList,key=lambda item:item[0])#T~T
+    itemNum = len(itemList)
+    while itemNum > 1 :
+        c1 = itemList.pop(0)#plus court à écrire
+        c2 = itemList.pop(0)
+        couple = fusion_Poids(c1,c2)
+        itemList.insert(inserIndex_Poids(couple, itemList),couple)# au lieu de sorted, le positionnement  est de n et pas nlogn
+        itemNum -= 1
+    return itemList[0]
+
+def formatageD_Arbre_Blist(arbre :tuple)-> list :
+    """Formatte les arbres(tuple) pour rendre leur forme sous forme linéarisée."""
+    if not arbre :
+        raise CompressionError("erreur de formattage : arbre non existant.")
+    if not isinstance(arbre[1],tuple) :
+        return [0]
+    else :
+        return [1]+formatageD_Arbre_Blist(arbre[1][0])+formatageD_Arbre_Blist(arbre[1][1])
+
+def treeEnd_Index(Blist:list) -> int :#remplacer itemNumber par un compte de 0 dans la zone
+    """maths, donne l'index du dernier élément de l'arbre binairelinéarisé"""
+    noeuds,feuilles = 0,0
+    lb = len(Blist)
+    i = 0
+    ended = 0
+    while not ended and i < lb:
+        if Blist[i] :noeuds += 1
+        else :
+            feuilles +=  1
+            if feuilles == noeuds + 1: ended = i
+        i += 1
+    if not ended : ended = -1
+    return ended
+def getItemNumber_Blist(Blist:list) :
+    """Sur la liste de booléens d'un arbre linéarisé, rend le nombre d'items contenus <br>valable uniquement pour les formats .hlex"""
+    return Blist.count(0)
+    
+
+def charOf_Blist(Blist : list, n=8)-> str:
+    """decode une lettre à partir de Blistes. utilise <i>Int_ofBlist</i>"""
+    binary = intFrom_Blist(Blist,n)
+    octet = binary.to_bytes()
+    return octet.decode(encoding="latin-1") 
+
+
+def getCharsFrom_Bytes(Blist : list,data:bytes,nombre:int)-> tuple[list[str],list[int],int] :
+    """<h4>obtenir une liste des caractères boolléens de l'entête</h4>
+    <br>supprime des éléments de la Blist initiale"""
+    openedBytes = 0
+    charList = []
+    lBl = len(Blist)
+    lenOfData  = len(data)
+    i = 0
+    while  i < nombre and openedBytes < lenOfData:
+        if lBl < 8 :
+            Blist.extend(int_to_OctBlist(data[openedBytes]))
+            lBl += 8
+            openedBytes += 1
+        charList.append(charOf_Blist(Blist[:8]))
+
+        del Blist[:8]#retire le caratère pris en compte
+        lBl -= 8
+        i += 1
+    return charList,Blist, openedBytes
+
+
+def fromBlistTo_Tree_Char(Blist : list,chars:list)-> tuple :
+    """crée un arbre en utilisant la liste de l'arbre et la liste des caractères dans l'ordre.
+    <br> permet l'encodage. Ne porte pas les poids."""
+    if Blist[0] :
+        if Blist[1] :
+            i = treeEnd_Index(Blist[1:]) +1#adaptation à la liste actuelle
+            return (0,((fromBlistTo_Tree_Char(Blist[1:(i+1)],chars)),(fromBlistTo_Tree_Char(Blist[(i+1):],chars))))
+            # + 1 car non inclus
+        elif Blist[2] :
+            return (0,((0,chars.pop(0)),(fromBlistTo_Tree_Char(Blist[2:],chars))))
+        else : return (0,((0,chars.pop(0)),(0,chars.pop(0))))
+    else :
+        return (0,chars.pop(0))
+    
+
+def codes(tree:tuple,b:tuple[int]|None=()) -> list[tuple[str,tuple[int]]] : #TESTÉ
+    """<h4>décoder l'arbre binaire en codes pour chaque pointe"""
+    n = 0
+    r_c = []
+    for sub in tree[1] :#(poids)(tuple|lettre)
+        c = b +(n%2,)
+        if isinstance(sub[1],tuple) :
+            r_c += codes(sub,c)
+        else :
+            r_c += [(str(sub[1]),c)]
+        n +=1
+    return r_c  #NOTE: on change pour les tuple. plus économiques
+
+#a = {"a":5,"":{"b":3,"c":2}} = ['a', [0], 'b', [1, 0], 'c', [1, 1]] ##ça marche
+#a = (10,( (5,((3,"a"),(2,"d"))) , (5,((3,"b"),(2,"c")))  )) = [('a', (0, 0)), ('d', (0, 1)), ('b', (1, 0)), ('c', (1, 1))]
+
+def inter_Code(cList : list) ->dict[str,list] :#TESTÉ
+    """<h4>retransformer la liste de codes en dictionnaires mais linéaire."""
+    d = {}
+    for char,code in cList :
+        d[char] = code
+    return d
+
+
+def codeTo_string_R(tree:tuple[tuple,str],bCode:tuple)->str|None :#ToDO: il va falloir déterminer la longueur sans le lancer 1000 fois
+    """<h4>retransformer d'un code à une variable par l'arborescence.</h4>
+    renvoie <code>None</code> s'il n'y a pas de texte à ce niveau
+    <br><i>il n'est techniquement pas possible de sortir de l'arbre sans croiser de feuilles."""
+    lCode = len(bCode) 
+    isChar = len(tree[1]) == 1 #remplace isInstance
+    if isChar :
+        if lCode == 0 :
+            return tree[1]
+    if lCode == 0 or isChar: return None
+    return codeTo_string_R(tree[1][bCode[0]],bCode[1:]) # (code),(tuple|valeur)
+
+def parseTextTo_bytes(text : str, codeDict : dict,byte :int|None = 0,nBits : int |None = 8) ->tuple[bytes,int,int] :#testé (en temps normal) pourrait être couplé à l'encodage
+    """<h4>Transformer un texte en bytes selon une codification donnée.</h4>
+    Accepte les données de base pour l'écriture de bits, pour permettre de poursuivre une chaine.
+    <br><b>le problème est qu'il écrit jusqu à la fin de l'octet, et ça corompt la sauvegarde.</b>
+    <br>Il écrit aussi le nombre de Bits de décalage.
+    <br>utilise encodeBList"""
+    data = bytes()
+    suite = []
+    for char in text :
+        if char not in codeDict : raise CompressionError("Erreur de compression: arbre ne comprenant pas une lettre :"+char)
+        suite += list(codeDict[char])
+    
+    sl = len(suite)
+    offset = nBits-(sl+3)%8 #sl-3 : décalage local
+    if offset < 0 : offset +=8
+    if offset == 8 : offset = 0
+    suite = pumpTo_n(int_to_BList(offset),3) + suite #NOTE:mettre en entête, au début du texte le nombre de bits de décalage
+    data,byte,nBits = encodeBList(suite,byte,nBits)
+            #HACK:  EndData gèrera la corruption du texte.
+    return data,byte,nBits
+
+def fromBlist_recupText(tree : tuple,Blist :list[int], source : bytes)-> str :
+    """<h4>Permet de trans former une entrée de bytes en texte en fonction d'un arbre de de lettres (codes ou poids)</h4>
+    <i>il se peut parfois qu'il y ait des corruptions en rajout de textes à la fin.</i> <br>rend un type <code>str</code>
+    <br> supprime des données de la Blist originelle."""
+    text = ""
+    allCodes = codes(tree)
+    decompressed = False
+    dataLen = len(source)
+    sample = Blist
+    sampleIndex = 0
+    sampleLen = len(sample) #ne pas recalculer pour rien
+    codeLen = 0
+    minLength :int = getLMinOfCode_L(allCodes)
+    #maxLength = getLMaxOfCode_L(allCodes)
+    codeLen = minLength 
+    
+    if sampleLen < 3 : #pas le choix
+        if not dataLen : raise DecompressionError ("Données insuffisantes, au delà des entêtes")
+        sample.extend(pumpTo_n(int_to_BList(source[0])))#economiser ?
+        sampleIndex = 1
+        sampleLen += 8
+
+    offset = intFrom_Blist(sample[:3])
+    sampleLen -= 3+offset#essayer d'affecter jusqu'à la fin du
+    del allCodes,sample[:3],offset
+    
+    while not (decompressed and codeLen > sampleLen): #HACK: le 'break' me ferait trop mal 
+        if codeLen > sampleLen :#s'il n'y a pas assez ou qu'on a rien trouvé
+            if sampleIndex >= dataLen-1 :
+                decompressed = True 
+            sample.extend(int_to_OctBlist(source[sampleIndex]))
+            sampleIndex += 1
+            sampleLen += 8#on prend 1 octet
+        char = codeTo_string_R(tree,sample[:codeLen])#la récursivité serait plus efficace
+        if char is None :
+            codeLen += 1
+        else :
+            text += char
+            del sample[:codeLen] #semble plus efficace (ne reconstruit pas de liste)
+            sampleLen -= codeLen
+            codeLen = minLength
+    return text
+
+
+
+
+
+def encodeBList(Blist:list[int]|tuple[int],byte:int = 0,nBits:int = 8) -> tuple[bytes,int,int] : #TODO: à tester
+    """<h4>fonction qui, seule peut permettre l'encodage d'une suite de bits avec les infos de base.</h4>
+    je ne sais si ce serait le temps d'exécution qui le défavoriserait""" 
+    length = len(Blist)
+    data = bytes()
+    #print(Blist,nBits)
+    cap = length
+    FirstWriteIndex = 0    #nombre de d'octets qu'on utilise à l'arrivée, de l'espace restant
+    if nBits <= length : 
+        cap = nBits
+        FirstWriteIndex = cap
+
+    floor = 0
+
+    while cap <= length :
+        for b in Blist[floor:cap] : # list[inclus:exlus], si cap = lcode : pas de bug
+            byte = byte << (1) | b
+        if (cap-floor == nBits): #NOTE: s'assurer qu'on a dépassé le nombre de bits à prendre
+            data += byte.to_bytes()
+            byte = 0
+            nBits = 8
+        floor = cap
+        if (length) < (cap + 8) and cap != length : cap = length
+        else : cap += 8        
+    nBits -=(length-FirstWriteIndex)%8 #modulo 8 pour le nombre de cycles écoulés
+
+    if not nBits :#retirable aux risques et périls
+        nBits = 8
+        data += byte.to_bytes()
+        byte = 0
+    return data, byte, nBits
+
+def endData(data : bytes, byte : int, nBits : int) :
+    if nBits == 8 : return data
+    return data + (byte << nBits).to_bytes()
+
+def encode_char(char : str,byte:int,nBits:int) -> tuple[bytes,int]:
+    """<h4>methode d'encodage de caratères en bytes sur 8bits.</h4>
+    <i>n'a pas besoin de rendre nBits car il ne change pas</i>"""
+    data = bytes()
+    if len(char) > 1 :
+        raise CompressionError("Il faut un string d'une longueur maximale de 1 pou l'encodage de caractères.")
+    c = ord(char) #inscrire le caractère
+    if nBits == 8 :
+        data += c.to_bytes()
+    else :#on met en 2 parties, pas de complication
+        charC = pumpTo_n(int_to_BList(c)) 
+        for cb in charC[:nBits] :
+            byte = ((byte << 1)| cb)
+        data += byte.to_bytes()
+        byte = 0
+        for cb in charC[nBits:] :
+            byte = byte << 1| cb
+        
+    return data,byte
+
+def getLMaxOfCode_D(codeDict : dict[str,tuple])->int :
+    """<h4>Obtenier la longueur maximale d'un code dans un <b>Dictionnaire</b>."""
+    return len(max(codeDict.values(),key=lambda item:len(item)))
+
+def getLMaxOfCode_L(codeList : list[tuple[int,str]])->int :
+    """<h4>La longueur maximale des codes dans une <b>liste.</h4> """
+    return len(max(codeList,key=lambda item:len(item[0])))
+
+def getLMinOfCode_D(codeDict: dict[str,tuple]) -> int : #HACK: pour la décompression, on peut les ranger par taille, mais l'arbre est mieux
+    """<h4>La longueur minimale les codes dans un <b>dictionnaire."""
+    return len(min(codeDict.values(),key=lambda item:len(item)))#Fonctionne T_T 
+
+def getLMinOfCode_L(codeList : list[tuple,str]) -> int :
+    """<h4>La longueur minimale des codes d'une <b>liste de tuple</b>. """
+    return len(min(codeList,key=lambda item:len(item[1]))[1])
+
+
+
+
+def entêteTo_bytes(arbre : tuple,cDict : dict[str,tuple])-> tuple[bytes,int,int] :
+    """Créee une entête de fichier à paartir de l'arbre des poids sous forme binaire.
+    ~
+    permet en encodage plus simple des codes. <i>Utilise encodeBlist & encode_char.</i>"""
+    byte = 0
+    wbytes = bytes()
+    nbits = 8
+    arbreData = formatageD_Arbre_Blist(arbre)
+    #print(arbreData)
+
+    #print(arbre,cDict)
+    entête,byte,nbits =encodeBList(arbreData)
+    
+    #FIXME : return back after
+    for k in cDict.keys() :
+        wbytes,byte = encode_char(k,byte,nbits)
+        entête += wbytes
+    return entête, byte,nbits
+
+
+
+
+def compression(text : str) -> bytes :
+    arbre = fromPoundTo_Tree(inter_Count(counterOcc(text)))
+    cDict = inter_Code(codes(arbre))
+    data = bytes()
+    d,tb,tn = entêteTo_bytes(arbre,cDict)#transfer bytes, transfer nBits 
+    data += d
+    d = bytes()
+    d,tb,tn = parseTextTo_bytes(text,cDict,tb,tn)
+    data += d
+    d = bytes()
+    data = endData(data,tb,tn)
+    return data    
+
+def decompression_TypeArbre(data : bytes)-> str:
+    tEI = -1
+    dataIndex = 0
+    dl = len(data)
+    BlistUnpack = []
+    while tEI == -1 and dataIndex < dl:
+        BlistUnpack.extend(int_to_OctBlist(data[dataIndex]))
+        tEI = treeEnd_Index(BlistUnpack)
+        dataIndex+=1
+    if dataIndex == dl :
+        raise DecompressionError("Format non reconnu : formation de l'arbre.")
+    treeBList = BlistUnpack[:tEI+1]
+    del BlistUnpack[:tEI+1],dl
+    cn = getItemNumber_Blist(treeBList)
+    chars,sBlist, ob = getCharsFrom_Bytes(BlistUnpack,data[dataIndex:],cn)
+    tree = fromBlistTo_Tree_Char(treeBList,chars)
+    
+    dataIndex += ob
+    BlistUnpack = sBlist
+    del treeBList,chars,tEI
+    text = fromBlist_recupText(tree,BlistUnpack,data[dataIndex:])
+    return text
+
+
+
+main()
