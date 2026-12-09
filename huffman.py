@@ -53,9 +53,9 @@ def main() :
 
 def gestionCompress(text:str,fileName:str) -> tuple[str,bytes,str] :
     if not fileName.endswith(".txt") :
+        if fileName == sys.argv[0] :
+                    raise CompressionError("ne pas compresser le compresseur.")
         print("Attention : compression d'un fichier non signalé comme texte.")
-    """elif fileName == sys.argv[0] :
-        raise CompressionError("ne pas compresser le compresseur.")"""
     ctexte = compression(text)
     return ctexte,(fileName+".hlex"),"bx"
 
@@ -195,6 +195,7 @@ def fromPoundTo_Tree (itemList : list[tuple[int,tuple|str]]) :
     itemList = sorted(itemList,key=lambda item:item[0])#T~T
     itemNum = len(itemList)
     while itemNum > 1 :
+        #prends les items les plus légers pour les fusionner
         c1 = itemList.pop(0)#plus court à écrire
         c2 = itemList.pop(0)
         couple = fusion_Poids(c1,c2)
@@ -326,6 +327,7 @@ def parseTextTo_bytes(text : str, codeDict : dict,byte :int|None = 0,nBits : int
     if offset < 0 : offset +=8
     if offset == 8 : offset = 0
     suite = pumpTo_n(int_to_BList(offset),3) + suite #NOTE:mettre en entête, au début du texte le nombre de bits de décalage
+    #NOTE: à ne pas changer en 'oct' car on met que 3 bits.
     data,byte,nBits = encodeBList(suite,byte,nBits)
             #HACK:  EndData gèrera la corruption du texte.
     return data,byte,nBits
@@ -348,7 +350,7 @@ def fromBlist_recupText(tree : tuple,Blist :list[int], source : bytes)-> str :
     
     if sampleLen < 3 : #pas le choix
         if not dataLen : raise DecompressionError ("Données insuffisantes, au delà des entêtes")
-        sample.extend(pumpTo_n(int_to_BList(source[0])))#economiser ?
+        sample.extend(int_to_OctBlist(source[0]))#economiser ?
         sampleIndex = 1
         sampleLen += 8
 
@@ -423,7 +425,7 @@ def encode_char(char : str,byte:int,nBits:int) -> tuple[bytes,int]:
     if nBits == 8 :
         data += c.to_bytes()
     else :#on met en 2 parties, pas de complication
-        charC = pumpTo_n(int_to_BList(c)) 
+        charC = int_to_OctBlist(c)
         for cb in charC[:nBits] :
             byte = ((byte << 1)| cb)
         data += byte.to_bytes()
