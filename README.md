@@ -5,8 +5,9 @@ Making a compressor from a class project based on huffman's type of compression.
 <br>There may not be much corrections.
 <br>
 <br><h4>How to use it ?</h4>
-<b>1.</b> calling the compressor with a file encoded up to <i>latin-1</i>(not tested anything higher yet) : <code>python huffman.py "file"</code>, it will creat a compressed file, ending with ".hlex".
-<br><b>2.</b> you can then decrypt the file to his origin form with : <code>python huffman.py "file".hlex (anything)</code>, it will create an file from the reconstruction of the compressed file.
+<b>1.</b> calling the compressor with a file encoded in <b><i>utc-8</i></b> (not tested anything higher yet) : <code>python huffman.py "file"</code>, it will creat a compressed file, ending with <i>".hlex"</i>.
+<br><b>2.</b> you can then decrypt the file to his origin form with : <code>python huffman.py "file".hlex (anything)</code> ,<br> it will create an file from the reconstruction of the compressed file.
+<br>adding something else will tell the program to decompress.
 <br>
 <br>
 <details>
