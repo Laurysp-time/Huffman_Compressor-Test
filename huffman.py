@@ -6,7 +6,7 @@ import os
 #NOTE: quand on a \xff on de l'hexadécimal (1byte/octet = 2 hex)  et des lettres peuvent parfois être interprétées
 
 #NOTE : opérateurs binaires : en fait, c'est plus simple de les utiliser que mod... comme on a des puiss de 2
-
+ 
 class CompressionError(Exception) :
     """Abstract class for the compression's errors."""
     message : str =""
