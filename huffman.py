@@ -6,7 +6,7 @@ import os
 #NOTE: quand on a \xff on de l'hexadécimal (1byte/octet = 2 hex)  et des lettres peuvent parfois être interprétées
 
 #NOTE : opérateurs binaires : en fait, c'est plus simple de les utiliser que mod... comme on a des puiss de 2
- 
+
 class CompressionError(Exception) :
     """Abstract class for the compression's errors."""
     message : str =""
@@ -35,9 +35,8 @@ def main() :
     if not os.path.exists(fichier) :
         print("le fichier est non existant.")
         sys.exit()
-        
-    if length == 3 or fichier.endswith(".hlex"):
-        print("Fichier possédant une extension compressée '.hlex' détecté : ",end="")
+
+    if fichier.endswith(".hlex"):
         mode = 2
     else : mode = 1
     fname = os.path.basename(fichier)
@@ -89,8 +88,9 @@ def getFile(fileName:str, nmode:int)->str|bytes :
     return data
 
 
-def savingIn (data :str|bytes ,fileName : str,smode :str, maxTries : int | None = 5) -> bool  :#tkt, ça marche.
+def savingIn (data :str|bytes ,fileName : str,smode :str, maxTries : int | None = 5) -> bool  :
     """Crée un nouveau fichier qui contient les données envoyées. <br> On rajoute <b>(n)</b> si le nom était déjà utilisé  """
+    #TODO: s'il n'a pas d'extension ?
     opened = False
     error = ""
     tries = 1
@@ -186,7 +186,7 @@ def inserIndex_Poids(t :tuple[int,str|tuple], arbre : list[tuple]) :
 
 
 
-def fromPoundTo_Tree (itemList : list[tuple[int,tuple|str]]) :#FIXME: insert peut déranger et prendre du temps
+def fromPoundTo_Tree (itemList : list[tuple[int,tuple|str]]) :#FiXME: insert peut déranger et prendre du temps
     """<h4>Une version plus fonctionnelle et qui est malheureusement celle du prof.</h4>
     dépend de <i>inser_Poids</i> et <i>sorted</i>
     <br>lance 1 fois sorted et replace pour plus d'efficacité"""
@@ -232,36 +232,36 @@ def getItemNumber_Blist(Blist:list) :
 
 
 
-def getCharsFrom_Bytes(Blist : list,data:bytes,nombre:int)-> tuple[list[str],list[int],int] :
+def getCharsFrom_Bytes(Blist : list,data:bytes,charsWanted:int)-> tuple[list[str],list[int],int] :
     """<h4>obtenir une liste des caractères boolléens de l'entête</h4>
     <br>supprime des éléments de la Blist initiale"""
     openedBytes = 0
     charList = []
-    lBl = len(Blist)
+    BlistLen = len(Blist)
     lenOfData  = len(data)
-    i = 0
-    nb = 1
+    charNumber = 0
     nbits = 8
     notLasted = True
-    while  i < nombre and notLasted :
-        nbits = nb << 3
-        if lBl < nbits and openedBytes < lenOfData :
+    while  charNumber < charsWanted and notLasted :
+        if nbits > BlistLen: #TODO: c'est le même que fromBlist_recupText
+            if openedBytes >= lenOfData -1: #1 tour avant le bug
+                notLasted = False
             Blist.extend(int_to_OctBlist(data[openedBytes]))
-            lBl += 8
             openedBytes += 1
-            notLasted = openedBytes < lenOfData 
-        char = (charOf_Blist(Blist,nb))
-        if char :
-            charList.append(char)
-            char = ''
-            lBl -= nbits
-            del Blist[:(nbits)]#retire le caratère pris en compte
-            nb = 1
-            i += 1
+            BlistLen += 8 
+        char = (charOf_Blist(Blist,nbits >> 3))
+        if char is None :
+            nbits += 8
         else :
-            nb += 1
-        
+            charList.append(char)
+            del Blist[:(nbits)]#retire le caratère pris en compte
+            BlistLen -= nbits
+            nbits = 8
+            charNumber += 1
     return charList,Blist, openedBytes
+#TODO: créer une fonction qui va le gêrer pour les deux car il y a un paralélisme        
+        
+
 
 
 def fromBlistTo_Tree_Char(Blist : list,chars:list)-> tuple :
@@ -292,8 +292,6 @@ def codes(tree:tuple,b:tuple[int]|None=()) -> list[tuple[str,tuple[int]]] : #TES
         n +=1
     return r_c  #NOTE: on change pour les tuple. plus économiques
 
-#a = {"a":5,"":{"b":3,"c":2}} = ['a', [0], 'b', [1, 0], 'c', [1, 1]] ##ça marche
-#a = (10,( (5,((3,"a"),(2,"d"))) , (5,((3,"b"),(2,"c")))  )) = [('a', (0, 0)), ('d', (0, 1)), ('b', (1, 0)), ('c', (1, 1))]
 
 def inter_Code(cList : list) ->dict[str,list] :#TESTÉ
     """<h4>retransformer la liste de codes en dictionnaires mais linéaire."""
@@ -315,7 +313,7 @@ def codeTo_string_R(tree:tuple[tuple,str],bCode:tuple)->str|None :#ToDO: il va f
     if lCode == 0 or isChar: return None
     return codeTo_string_R(tree[1][bCode[0]],bCode[1:]) # (code),(tuple|valeur)
 
-def parseTextTo_bytes(text : str, codeDict : dict,frequencies : dict,byte :int|None = 0,nBits : int |None = 8) ->tuple[bytes,int,int] :#TODO:
+def parseTextTo_bytes(text : str, codeDict : dict,frequencies : dict,byte :int|None = 0,nBits : int |None = 8) ->tuple[bytes,int,int] :
     """<h4>Transformer un texte en bytes selon une codification donnée.</h4>
     Accepte les données de base pour l'écriture de bits, pour permettre de poursuivre une chaine.
     <br><b>le problème est qu'il écrit jusqu à la fin de l'octet, et ça corompt la sauvegarde.</b>
@@ -325,10 +323,10 @@ def parseTextTo_bytes(text : str, codeDict : dict,frequencies : dict,byte :int|N
     suite = []
     sl = 0
     #compte la longueur prévue
-    #NOTE: on evite de surcharger la heap et de faire "len" dessus.
+    #NOTE: on evite de surcharger la heap (tout décoder en même temps) et de faire "len" dessus.
     for k in frequencies.keys() :
         if not k in codeDict : raise CompressionError("les caractères ne sont pas les mêmes dans les codes et les occurences.")
-        sl += frequencies[k]*len(codeDict[k])
+        sl += frequencies[k]*len(codeDict[k])#déterminer la taille que ça prendra
         
     sl += 3
     offset = nBits-((sl) & 7) #sl-3 : décalage local 
@@ -364,12 +362,11 @@ def fromBlist_recupText(tree : tuple,Blist :list[int], source : bytes)-> str :
     <br> supprime des données de la Blist originelle."""
     text = ""
     allCodes = codes(tree)
-    decompressed = False
     dataLen = len(source)
+    stillRawData = dataLen > 0 #la selution
     sample = Blist
     sampleIndex = 0
     sampleLen = len(sample) #ne pas recalculer pour rien
-    codeLen = 0
     minLength :int = getLMinOfCode_L(allCodes)
     #maxLength = getLMaxOfCode_L(allCodes)
     codeLen = minLength 
@@ -384,14 +381,16 @@ def fromBlist_recupText(tree : tuple,Blist :list[int], source : bytes)-> str :
     sampleLen -= 3+offset#essayer d'affecter jusqu'à la fin du
     del allCodes,sample[:3],offset
     
-    while not (decompressed and codeLen > sampleLen): #HACK: le 'break' me ferait trop mal 
-        if codeLen > sampleLen :#s'il n'y a pas assez ou qu'on a rien trouvé
+    #NOTE: la version antérieure disfonctionnait dans 1 unique cas : fichier court [ decompressed = 0, datalen = 0, codelen > samplelen]
+    #solution : stillRawData = datalen > 0 au départ; si faux et codelen > samplelen , c'est la fin, pas le bug
+    while stillRawData or codeLen <= sampleLen: #HACK: le 'break' me ferait trop mal 
+        if codeLen > sampleLen :#si on a rien trouvé avec ce qu'il y a .
             if sampleIndex >= dataLen-1 :
-                decompressed = True 
+                stillRawData = False 
             sample.extend(int_to_OctBlist(source[sampleIndex]))
             sampleIndex += 1
             sampleLen += 8#on prend 1 octet
-        char = codeTo_string_R(tree,sample[:codeLen])#la récursivité serait plus efficace
+        char = codeTo_string_R(tree,sample[:codeLen])#la récursivité serait plus efficace, car dichotomie
         if char is None :
             codeLen += 1
         else :
@@ -408,9 +407,8 @@ def fromBlist_recupText(tree : tuple,Blist :list[int], source : bytes)-> str :
 def encodeBList(Blist:list[int]|tuple[int],byte:int = 0,nBits:int = 8) -> tuple[bytes,int,int] : #TODO: à tester
     """<h4>fonction qui, seule peut permettre l'encodage d'une suite de bits avec les infos de base.</h4>
     je ne sais si ce serait le temps d'exécution qui le défavoriserait""" 
-    length = len(Blist)
     data = bytes()
-    #print(Blist,nBits)
+    length = len(Blist)
     cap = length
     FirstWriteIndex = 0    #nombre de d'octets qu'on utilise à l'arrivée, de l'espace restant
     if nBits <= length : 
@@ -428,7 +426,7 @@ def encodeBList(Blist:list[int]|tuple[int],byte:int = 0,nBits:int = 8) -> tuple[
         floor = cap
         if (length) < (cap + 8) and cap != length : cap = length
         else : cap += 8        
-    nBits -=(length-FirstWriteIndex) & 7 # %8 modulo 8 pour le nombre de cycles écoulés
+    nBits -=(length-FirstWriteIndex) & 7 #3bits: %8 modulo 8 pour le nombre de cycles écoulés
 
     if not nBits :#retirable aux risques et périls
         nBits = 8
@@ -463,8 +461,11 @@ def charOf_Blist(Blist : list, n=1)-> str:
     for i in range(0,n) :
         octet += intFrom_Blist(Blist[(i << 3):(i << 3)+8]).to_bytes()# bitwise PARTOUT !
     try : char = octet.decode()
-    except : 
-        char = ""
+    except UnicodeDecodeError : 
+        char = None
+    except Exception as e :
+        print("une erreur inatendue est survenue : "+type(e).__name__)
+        sys.exit()
     return char 
 
 
@@ -545,10 +546,11 @@ def decompression_TypeArbre(data : bytes)-> str:
     
     chars,sBlist, ob = getCharsFrom_Bytes(BlistUnpack,data[dataIndex:],cn)
     tree = fromBlistTo_Tree_Char(treeBList,chars)
-    
+
     dataIndex += ob
     BlistUnpack = sBlist
     del treeBList,chars,tEI
+    #print(codeTo_string_R(tree,[0])) Fonctionnel
     text = fromBlist_recupText(tree,BlistUnpack,data[dataIndex:])
     return text
 
